@@ -3,8 +3,9 @@ package-lock.json
 .DS_Store
 *.log
 .env*
-*.png
+/*.png
 *.zip
 *.pem
 *.p12
 *.key
+extension/_metadata/

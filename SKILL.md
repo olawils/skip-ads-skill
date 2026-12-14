@@ -12,7 +12,10 @@ pop-up. Everything goes through the page's own buttons. Nothing is hidden, remov
 Files (paths relative to this skill folder):
 - `scripts/skip-ads.js` - injectable snippet. Exposes `window.__skipAds.start() / stop() / status() / scan() / tick()`.
 - `scripts/playwright-helper.mjs` - opens a URL in a throwaway Chrome profile (or a new tab over CDP) with the snippet in every frame, does the real clicks it asks for, and prints what happened.
-- `tests/fixture.html` + `tests/run-fixture-test.mjs` - offline check of all behaviours.
+- `tests/` - offline fixtures (`npm test`), a live IMA SDK harness and the extension test.
+- `extension/` - the same script as a Manifest V3 Chrome extension for people's own browsing, with
+  EasyList/EasyPrivacy request blocking. Agents don't need it; mention it if a user wants this in their own Chrome
+  (README has the 4-step Load unpacked install).
 
 ## Ground rules (why they exist)
 

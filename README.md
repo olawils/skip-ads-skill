@@ -8,11 +8,77 @@ banners (OneTrust, Didomi, Usercentrics, Quantcast, Sourcepoint, Cookiebot, Osan
 Funding Choices and more), and close Google vignettes, sticky/anchor ads, newsletter, app-install and
 push-notification prompts and "continue to site" interstitials.
 
-It works with Claude in Chrome, Playwright, Puppeteer and raw CDP.
+It works with Claude in Chrome, Playwright, Puppeteer and raw CDP, and ships as a **Chrome
+extension** that also blocks ad and tracker requests (see below).
 
 It only presses the site's own buttons. It does **not** hide or remove page elements, block
 requests, click ads, get around paywalls, login walls, anti-adblock walls or bot checks, or fake ad
 views (no seeking to the end, no synthetic "ended" events).
+
+## Chrome extension (everyday browsing)
+
+`extension/` is a Manifest V3 Chrome extension built from the same script. It does two things:
+
+1. **Blocks ad and tracker requests** with declarativeNetRequest static rules generated from
+   [EasyList](https://easylist.to/) (ads) and EasyPrivacy (trackers): about 98,000 domains plus
+   URL-pattern rules and the lists' own exception rules, 13,408 rules in total, under Chrome's
+   30,000 guaranteed static rules.
+2. **Runs `skip-ads.js` on every page** for what network blocking can't stop. YouTube in-stream ads
+   come from youtube.com itself, so they are muted, and Skip is pressed where the site accepts it. It
+   also handles cookie banners (reject by default), sticky-ad close buttons, newsletter, app and
+   notification prompts.
+
+The popup has an on/off switch, **Pause on this site** (nothing blocked or clicked there), a cookie
+banner choice and a count of requests blocked on the tab. It has a plain icon and no remote code;
+the only permissions are `declarativeNetRequest`, `storage` and `activeTab`. The same rules apply:
+it never clicks ads, and paywalls, login walls, anti-adblock walls and consent-or-pay walls are
+left alone.
+
+### Install in your Chrome (4 steps)
+
+1. Open `chrome://extensions`.
+2. Turn on **Developer mode** (top right).
+3. Click **Load unpacked**.
+4. Pick the `extension` folder (from this repo, or unzip `SkipAds-Extension.zip` from the
+   [latest release](https://github.com/olawils/skip-ads-skill/releases/latest)).
+
+Chrome won't let anything install an unpacked extension for you; these steps are the supported way.
+To update, replace the folder and click the reload icon on the extension's card.
+
+### Rebuild the rules
+
+```bash
+npm run build:extension          # downloads the current EasyList + EasyPrivacy, regenerates extension/rules
+npm run test:extension           # loads it into a throwaway headless Chromium and visits sites
+```
+Testing needs Playwright's Chromium (`npx playwright-core install chromium`), because branded Google
+Chrome ignores `--load-extension`.
+
+The generated rules are derived from EasyList / EasyPrivacy and are licensed **CC BY-SA 3.0**, see
+[extension/rules/LICENSE.md](extension/rules/LICENSE.md). Everything else is MIT.
+
+### Extension test results (headless Chromium 160, throwaway profile, December 2026)
+
+| site | requests blocked | page | notes |
+|---|---|---|---|
+| The Guardian | 18 of 119 (ophan analytics, Sourcepoint CMP, an ad-opt-out pixel) | works, full text | Because the CMP script is blocked, no consent banner appears. |
+| CNN | 34 of 151 (doubleclick, stickyadstv, brightline, chartbeat...) | works | The empty grey ad slot at the top stays: there is no cosmetic hiding. |
+| The Independent | 27 of 70 (smartadserver, doubleclick, googletagmanager, chartbeat) | works | |
+| Le Monde | 3 of 45 (rubicon, amplitude, CMP) | works | |
+| Dailymotion | 69 of 175 (doubleclick, 2mdn, dm-event, dmxleo) | works, video plays | The pre-roll never loaded. |
+| YouTube | 9 of 219 (youtube.com ad/stat pings, google.com) | works, video plays | No pre-roll in this run. In-stream ads are first-party and can't be blocked by request rules; when one plays it is muted. YouTube ignores scripted clicks, so **you press Skip yourself**, and the popup says so. |
+| AccuWeather videos | 25 of 73 | page works, **but the video player is gone** | EasyList blocks Connatix, which is the site's video player. Use **Pause on this site** there. |
+| pause on youtube.com | 0 blocked | works | PASS |
+| off switch | 0 blocked | works | PASS |
+
+The popup rendered with no errors, and the on/off switch enables and disables both rulesets.
+
+**What still gets through:**
+- YouTube in-stream ads: muted, but Skip needs your click.
+- Empty ad placeholders (no element hiding).
+- Ads served first-party or from domains not on the lists.
+- Anything on a paused site.
+- Consent banners that offer only Accept / Customize.
 
 ## Install (Claude Code)
 

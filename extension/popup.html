@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <img src="icons/icon32.png" alt="" width="20" height="20">
+    <h1>Skip Ads</h1>
+  </header>
+
+  <label class="row"><span>On</span><input type="checkbox" id="enabled"></label>
+  <label class="row"><span>Pause on <b id="site">this site</b></span><input type="checkbox" id="pause"></label>
+  <label class="row"><span>Cookie banners</span>
+    <select id="cookie">
+      <option value="reject">Reject</option>
+      <option value="close">Just close</option>
+      <option value="none">Leave alone</option>
+    </select>
+  </label>
+
+  <section id="stats">
+    <p><span id="blocked">-</span> requests blocked on this tab</p>
+    <p id="page"></p>
+    <p id="hint" hidden></p>
+  </section>
+
+  <footer>Blocking rules from EasyList and EasyPrivacy (CC BY-SA 3.0).</footer>
+  <script src="popup.js"></script>
+</body>
+</html>

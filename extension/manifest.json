@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "Skip Ads",
+  "version": "1.0.0",
+  "description": "Blocks ad and tracker requests (EasyList / EasyPrivacy) and presses the site's own Skip ad and close buttons. Never clicks ads.",
+  "minimum_chrome_version": "116",
+  "permissions": ["declarativeNetRequest", "storage", "activeTab"],
+  "background": { "service_worker": "background.js" },
+  "declarative_net_request": {
+    "rule_resources": [
+      { "id": "easylist", "enabled": true, "path": "rules/easylist.json" },
+      { "id": "easyprivacy", "enabled": true, "path": "rules/easyprivacy.json" }
+    ]
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["skip-ads.js", "content.js"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_about_blank": true,
+      "match_origin_as_fallback": true
+    }
+  ],
+  "action": {
+    "default_title": "Skip Ads",
+    "default_popup": "popup.html",
+    "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }
+  },
+  "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }
+}

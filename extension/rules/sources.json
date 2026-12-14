@@ -1,0 +1,18 @@
+{
+  "easylist": {
+    "version": "202612131756",
+    "source": "https://easylist.to/easylist/easylist.txt",
+    "rules": 3882,
+    "domains": 51321,
+    "allowRules": 537,
+    "patternRulesDroppedForBudget": 0
+  },
+  "easyprivacy": {
+    "version": "202612131746",
+    "source": "https://easylist.to/easylist/easyprivacy.txt",
+    "rules": 9526,
+    "domains": 47447,
+    "allowRules": 861,
+    "patternRulesDroppedForBudget": 0
+  }
+}

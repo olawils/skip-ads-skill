@@ -1,13 +1,15 @@
 {
   "name": "skip-ads-skill",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Agent skill and injectable script that gets past video ads, cookie banners and pop-ups by pressing the site's own controls.",
   "type": "module",
   "license": "MIT",
   "private": true,
   "scripts": {
     "test": "node tests/run-fixture-test.mjs",
-    "demo": "node scripts/playwright-helper.mjs"
+    "demo": "node scripts/playwright-helper.mjs",
+    "build:extension": "node tools/build-extension.mjs",
+    "test:extension": "node tests/run-extension-test.mjs"
   },
   "devDependencies": {
     "playwright-core": "^1.66.0"

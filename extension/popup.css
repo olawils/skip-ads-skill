@@ -1,0 +1,11 @@
+body { font: 13px/1.4 system-ui, -apple-system, sans-serif; width: 260px; margin: 0; padding: 12px; color: #1d1d1d; background: #fff; }
+header { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+h1 { font-size: 15px; margin: 0; font-weight: 600; }
+.row { display: flex; justify-content: space-between; align-items: center; padding: 7px 0; border-top: 1px solid #ececec; gap: 8px; }
+.row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+select { font: inherit; }
+#stats { border-top: 1px solid #ececec; padding-top: 6px; }
+#stats p { margin: 4px 0; color: #444; }
+#blocked { font-weight: 600; color: #1d1d1d; }
+#hint { color: #8a4b00; }
+footer { margin-top: 8px; font-size: 11px; color: #888; }
