@@ -1,9 +1,12 @@
 # skip-ads
 
 An agent skill (Claude Code / Agent Skills format) and a small injectable script that help
-browser-driving AI agents get past ads: press **Skip ad** on YouTube and other players once it is
-clickable, mute an unskippable pre-roll, decline cookie banners, close newsletter pop-ups, ad modals
-and "continue to site" interstitials.
+browser-driving AI agents get past ads on any site: press **Skip ad** once it is clickable (YouTube,
+Google IMA, JW Player, video.js / Brightcove, Kaltura, Dailymotion, Connatix and unknown players via
+a generic detector), mute unskippable ads (Twitch ad breaks, Spotify Web audio ads), decline cookie
+banners (OneTrust, Didomi, Usercentrics, Quantcast, Sourcepoint, Cookiebot, Osano, TrustArc, Google
+Funding Choices and more), and close Google vignettes, sticky/anchor ads, newsletter, app-install and
+push-notification prompts and "continue to site" interstitials.
 
 It works with Claude in Chrome, Playwright, Puppeteer and raw CDP.
 
@@ -31,14 +34,16 @@ browser download is needed.
 
 ```bash
 node scripts/playwright-helper.mjs "https://www.youtube.com/watch?v=..." --seconds 60
-node scripts/playwright-helper.mjs "https://www.example-news.com/" --seconds 30 --cookie reject --headless
+node scripts/playwright-helper.mjs "https://www.example-news.com/" --seconds 30 --cookie reject --follow
 ```
 
-By default it starts Chrome with a **new throwaway profile**, so your own Chrome, tabs and sign-ins
-are never touched. With `--cdp http://127.0.0.1:9222` it attaches to a Chrome started with
+By default it starts Chrome **headless** with a **new throwaway profile**, so nothing appears on
+screen and your own Chrome, tabs and sign-ins are never touched. Real clicks are sent into the page
+with CDP `Input.dispatchMouseEvent`; the system cursor and keyboard are never used. With `--cdp http://127.0.0.1:9222` it attaches to a Chrome started with
 `--remote-debugging-port=9222`, opens one new tab and closes only that tab at the end.
 
-Flags: `--seconds N`, `--headless`, `--dry-run`, `--cookie reject|accept|close|none`, `--speed`
+Flags: `--seconds N`, `--headed` (show a window), `--follow` (then open one same-site link with a real
+click, which is when AdSense vignettes appear), `--dry-run`, `--cookie reject|accept|close|none`, `--speed`
 (2x speed during video ads, off by default), `--no-trusted`, `--screenshot file.png`.
 
 ### The script API
@@ -70,8 +75,9 @@ from an init script, set `window.__skipAdsConfig = { autoStart: true, ...options
 **Real clicks.** Some sites, YouTube among them, ignore scripted `element.click()`. The script
 notices (the button is still there 1.2 s later), stops sending scripted clicks for that kind of
 target and lists it in `status().needsClick` with viewport coordinates. The agent then presses it
-with a real click: `page.mouse.click(x, y)` in Playwright/Puppeteer, `Input.dispatchMouseEvent` in
-CDP, or a click via Claude in Chrome. The Playwright helper does this for you.
+with a real click sent into the page: CDP `Input.dispatchMouseEvent` (Playwright and Puppeteer
+`page.mouse` use the same thing), or a click via Claude in Chrome. The Playwright helper does this
+for you. For a target inside an iframe, add the iframe's position (`frame.frameElement().boundingBox()`).
 
 ### Puppeteer
 
@@ -102,55 +108,87 @@ normal click (use `find` for "Skip ad button", or scale `x, y` by screenshot wid
 
 | kind | how it is detected | what it does |
 |---|---|---|
-| video ad | player classes `.ad-showing`, `.ad-interrupting`, `.vjs-ad-playing`, `.jw-flag-ads`, IMA UI | mute (optional 2x), press Skip when clickable, restore after |
-| cookie | CMP ids (OneTrust, Didomi, Cookiebot, Quantcast, Usercentrics, TrustArc, Sourcepoint iframes) or cookie/consent text | press reject (or accept / close per option) |
+| video ad | player state (table below) or the generic detector: a small "Ad · 0:12", "Ad 1 of 3", "Publicité", "Anzeige", "Anuncio", "Anúncio" or "Skip in 5" label lying on top of a visible video | mute (optional 2x), press Skip when clickable, restore volume and speed after |
+| close ad | a control whose text or aria-label is "Close ad" (en, fr, de, es, pt) | press it |
+| cookie | known CMP buttons (OneTrust, Didomi, Usercentrics incl. shadow DOM, Quantcast, Sourcepoint iframes, Cookiebot, Osano, TrustArc, Funding Choices, Iubenda, Complianz, CookieYes, Klaro) or cookie/consent text | press reject (or accept / close per option) |
 | consent-or-pay | cookie banner whose alternative is a paid subscription | left alone unless `cookieChoice: 'accept'` |
+| sticky-ad | floating `adhesion` / anchor / sticky-ad strip, Google `ins[data-anchor-status]` | press its close button, never the ad |
+| vignette | `#google_vignette` / `ins[data-vignette-loaded]` | the script copy inside the ad frame presses `#dismiss-button` (never the ad link or AdChoices) |
+| notification-prompt | OneSignal, PushEngage, iZooto, CleverPush, Webpushr or "allow notifications" text | press "No thanks" / "Not now" / "Later" |
+| app-install | smart banners, "open in the app" text | press "Continue in browser" / "Not now" / close, never "Open app" |
 | newsletter | email field or newsletter/subscribe text in a floating dialog | press close / "No thanks" |
-| ad-modal | floating dialog marked as ad / sponsored / vignette | press close |
+| ad-modal | floating dialog marked as ad / sponsored | press close |
 | interstitial | "Continue to site" / "Skip this ad" controls (same-site only) | press it |
-| ad-frame | the script running inside an ad network iframe (e.g. a vignette) | press its own close button, never a link |
-| protected | paywall, metered wall, login/registration wall, anti-adblock wall | report only |
+| protected | paywall, metered wall, login/registration wall, anti-adblock wall (incl. Google `fc-ab-root`, Admiral) | report only |
 | modal | any other dialog | report only |
+
+Player support:
+
+| player | ad state | skip control |
+|---|---|---|
+| YouTube | `.html5-video-player.ad-showing` / `.ad-interrupting` | `.ytp-skip-ad-button` and variants (needs a real click) |
+| Google IMA SDK | `.ima-ad-container` with a video, `.videoAdUi` in the IMA iframe, or an imasdk iframe beside a playing video | `.videoAdUiSkipButton` inside the IMA iframe |
+| video.js (contrib-ads, videojs-ima), Brightcove, Vimeo OTT | `.vjs-ad-playing` | `.vjs-ad-skip`, IMA button, text |
+| JW Player | `.jw-flag-ads` | `.jw-skip.jw-skippable` |
+| Kaltura | `.playkit-ad-break` | `.playkit-ad-skip-button`, text |
+| Dailymotion, Connatix, Facebook / Instagram / X web video | generic label detector | `dm-sdk-skip-ad-button`, `[class*="skip-ad-button"]`, text in 5 languages |
+| Twitch | `[data-a-target="video-ad-label"]` | none (not skippable): mute during the break |
+| Spotify Web | ad subtitle / "Advertisement" now-playing widget | none: mute only, reported in `video.mediaNotFound` if no media element is reachable |
 
 ## Test results (December 2026, macOS 27.2, Google Chrome 158, playwright-core 1.66)
 
-All live tests ran in a separate, throwaway Chrome profile launched by Playwright. The user's own
-Chrome windows, tabs and profile were not touched. No osascript was used.
+All live runs used a separate, throwaway Chrome profile launched headless by Playwright. The
+user's own Chrome, windows, tabs and profile were not touched, and no osascript was used.
 
-Offline fixture (`npm test`, `tests/fixture.html`): **11/11 pass** - idempotent injection, no skip
-during the countdown, mute during the ad and restore after, skip pressed once clickable, cookie
-"Reject all" chosen over "Accept all", newsletter closed without subscribing, same-site "Continue
-to site" pressed, an ad link with "Learn more" never clicked, paywall left alone, `stop()` works.
+**Offline fixtures (`npm test`): 31/31 pass, three runs in a row.**
+- `fixture.html`, the basics: YouTube-like player, cookie reject, newsletter, paywall left alone, "continue to site", ad link never clicked.
+- `fixture-players.html`, with mocks of:
+  - IMA: ad video muted, content video untouched, Skip Ad pressed.
+  - JW Player: ignores scripted clicks, so it is skipped with a real CDP click.
+  - video.js: mute during the ad and restore after.
+  - An unknown player with German labels: "Anzeige · 0:15" detected, "Werbung überspringen" pressed.
+  - Twitch-style: mute during the break.
+  - An onboarding "Skip" button away from any video, which is never pressed.
+- `fixture-overlays.html`:
+  - A vignette served from an ad host, closed via its own close button. The ad link and AdChoices are never clicked.
+  - Usercentrics in shadow DOM and Osano: both denied.
+  - Sticky ad: closed, and its "Shop now" link is not clicked.
+  - OneSignal prompt: declined.
+  - App banner: dismissed with "Continue in browser".
+  - Anti-adblock wall: left alone.
 
 Live:
 
-| site | result |
+| site / player | result |
 |---|---|
-| YouTube (consent page) | Worked. The "Before you continue" consent page was handled ("Reject all", or "Accept all" with `--cookie accept`). |
-| YouTube (skippable pre-roll) | Worked, after a fix. The ad was detected and muted at once; "Skip" appeared about 5 s later. YouTube **ignored the scripted click** (the first version kept clicking every 3 s with no effect). The script now detects this and hands the button to the agent, and the helper's real mouse click skipped the ad straight away. Volume was restored afterwards. `--speed` also worked: YouTube accepted 2x during the ad and 1x was restored after. |
-| YouTube with cookies rejected | No ads were served in two 75 s runs, so nothing to skip. |
-| The Guardian | Worked. Sourcepoint consent banner (in a cross-origin iframe) was declined with "No, thank you"; the page was readable afterwards. |
-| Le Monde | Consent-or-pay wall ("accept" or "subscribe"). The first version pressed "Reject all cookies", which on this site leads to the subscription offer. It is now classed `consent-or-pay` and left for the user. A "subscribe to support us" banner was correctly left alone as `protected`. |
-| Der Spiegel | Consent-or-pay wall ("Consent and continue" or "Subscribe now", no reject). Left alone, as intended. |
-| The Independent | A subscription upsell modal (class `...skip-selling-paywall`) appeared. Because it is paywall-related it was left alone, even though it has a close button. This is a conservative choice and a known limit. |
-| Forbes | A "Verification Required" bot check (slider captcha) appeared instead of the site, presumably because the browser is automated. Left alone; the welcome-ad interstitial could not be tested. |
-| CNN | No overlays to act on; a sticky header marked "Ad Feedback" was correctly not touched. |
+| YouTube (skippable pre-roll) | **Worked.** Ad muted at once. "Skip" ignores scripted clicks, so it was pressed with a CDP click, and the ad ended. Sound was restored. Re-checked after all changes. |
+| Google IMA SDK (`tests/ima-live.html`: real IMA SDK, Google's public skippable sample tag) | **Worked**, 2 of 2 runs. The ad video was muted (detected as an imasdk iframe beside a playing video). "Skip Ad" inside the cross-origin IMA iframe was pressed as soon as it was clickable (IMA accepts scripted clicks). With `--speed`, the ad ran at 2x. Speed and sound were restored. |
+| Dailymotion (video page) | **Worked.** The pre-roll ("Ad 1 of 3", in the geo.dailymotion.com player iframe) was found by the generic detector and muted, and "Skip ad" was pressed. A first video had no ad. The "I understand"-only cookie notice was left alone: there is no reject option. |
+| AccuWeather videos (Connatix player) | **Worked.** The ad was detected and "Skip Ad" pressed after the countdown. The Ketch consent banner offers only Accept or Customize, so it was left alone. |
+| Twitch (two channels) | **Not verified.** No pre-roll was served to the logged-out headless session: one channel was offline, the other played straight away. Covered by the fixture only. |
+| CBS News live, IGN videos, weather.com | **No ad was served** in the runs, so there was nothing to skip. On weather.com a "Close this ad" control was found but was not clickable (covered), so it wasn't pressed. |
+| Usercentrics, Didomi, TrustArc (vendors' own sites) | **Worked:** "Deny", "I disagree" and "Reject Optional" were pressed. |
+| Osano (osano.com) | Closed with the banner's own "Close this consent banner" button. |
+| The Guardian (Sourcepoint), earlier run | **Worked:** "No, thank you" pressed inside the Sourcepoint iframe. |
+| Le Monde, Der Spiegel (earlier) | Consent-or-pay walls, left alone as intended. |
+| Cookiebot, Quantcast, Le Figaro, El País | No consent banner was shown to this session (region), so there was nothing to test. |
+| Allrecipes, El País | Sticky and giga ad units were seen, but they have no close control in the page (or it sits inside the ad iframe), so nothing was pressed. The first run also showed a CookieYes-hint false match (`sticky-square` contains `cky-`), which is now fixed. |
+| timeanddate.com, merriam-webster.com with `--follow` | **No Google vignette appeared** after an in-site click, so vignettes are covered by the fixture only. |
+| Forbes, The Independent (earlier) | A bot check and a paywall-tagged upsell were left alone. |
 
-Not tested live: newsletter pop-ups and ad modals on a real site (none appeared during the runs;
-only covered by the fixture), Google full-screen "vignette" ads inside ad iframes, Usercentrics
-shadow-DOM banners, video.js/JW Player/IMA players, the `--cdp` attach mode, Puppeteer, Claude in
-Chrome, and osascript injection into an existing Chrome window.
+Not tested live:
+- Twitch ad breaks, Spotify Web audio ads, Google vignettes, Kaltura, Brightcove, Vimeo OTT, a JW Player site with ads, and Facebook / Instagram / X video ads (these need a signed-in session, which this throwaway profile deliberately doesn't have).
+- Push-notification and app-install prompts on real sites.
+- The `--cdp` attach mode, Puppeteer, Claude in Chrome, and osascript.
 
 ## Known limits
 
-- Selectors and wording change. YouTube in particular renames classes; the text heuristic ("Skip",
-  "Skip ad", "Skip ads", several languages) is the fallback.
-- A full-screen overlay sitting on top of the player blocks the skip button. The script only clicks
-  the topmost element at a point, by design.
-- Cross-origin iframes need the script injected into them (Playwright `addInitScript` and CDP
-  `addScriptToEvaluateOnNewDocument` do this; a one-off `evaluate` in the top page does not).
-- `counts.skipped` only counts scripted clicks that worked. Skips done by the agent's real click show
-  up as `counts.needsClick`.
+- Selectors and wording change. Where a vendor selector stops matching, the text heuristic (Skip / Skip ad / Close ad in en, fr, de, es, pt) is the fallback.
+- A full-screen overlay on top of the player blocks the skip button. The script only clicks the topmost element at a point, by design.
+- Cross-origin iframes (IMA, Dailymotion, vignettes, Sourcepoint) need the script injected into them. Playwright `addInitScript` and CDP `addScriptToEvaluateOnNewDocument` do this; a one-off `evaluate` in the top page does not.
+- First-layer banners that offer only "Accept" / "Customize" (Ketch, some OneTrust setups) are left alone. The script does not dig into settings panels.
+- `counts.skipped` only counts scripted clicks that worked. Skips done with a real click show up as `counts.needsClick`.
+- In headless runs the helper presents Chrome's normal user agent (it drops "Headless"), so sites serve their usual page.
 
 ## Licence
 

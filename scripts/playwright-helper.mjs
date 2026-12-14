@@ -2,12 +2,15 @@
 // playwright-helper.mjs - open a URL with skip-ads.js injected into every frame and report what it did.
 //
 //   npm i playwright-core            (uses your installed Google Chrome, no browser download)
-//   node playwright-helper.mjs <url> [--seconds 60] [--headless] [--dry-run] [--cookie reject|accept|close|none]
+//   node playwright-helper.mjs <url> [--seconds 60] [--headed] [--dry-run] [--cookie reject|accept|close|none]
 //                                     [--speed] [--cdp http://127.0.0.1:9222] [--no-trusted] [--screenshot out.png]
 //
 // Some players (YouTube) ignore synthetic element.click(). skip-ads.js then lists the target in
-// status().needsClick and this helper presses it with a real mouse click (page.mouse.click), which is
-// exactly what a person would do. Pass --no-trusted to only report.
+// status().needsClick and this helper presses it with a real click sent INTO THE PAGE through CDP
+// Input.dispatchMouseEvent. That never moves the system cursor or takes focus. Pass --no-trusted to only report.
+//
+// Headless by default so nothing appears on screen. --headed shows a window (macOS may bring it forward,
+// so only use it when someone needs to look).
 //
 // Default: launches Chrome with a brand-new throwaway profile, so the user's own Chrome, tabs and
 // sign-ins are never touched. With --cdp it attaches to a Chrome that was started with
@@ -26,7 +29,7 @@ const args = process.argv.slice(2);
 const url = args.find((a) => /^https?:|^file:/.test(a));
 const flag = (n) => args.includes(n);
 const value = (n, d) => { const i = args.indexOf(n); return i >= 0 && args[i + 1] ? args[i + 1] : d; };
-if (!url) { console.error('usage: node playwright-helper.mjs <url> [--seconds N] [--headless] [--dry-run] [--cookie reject|accept|close|none] [--speed] [--cdp URL]'); process.exit(2); }
+if (!url) { console.error('usage: node playwright-helper.mjs <url> [--seconds N] [--headed] [--dry-run] [--cookie reject|accept|close|none] [--speed] [--cdp URL] [--screenshot file.png]'); process.exit(2); }
 
 const seconds = Number(value('--seconds', 60));
 const config = {
@@ -45,7 +48,8 @@ if (flag('--cdp')) {
 } else {
   profileDir = mkdtempSync(join(tmpdir(), 'skip-ads-profile-'));
   context = await chromium.launchPersistentContext(profileDir, {
-    channel: 'chrome', headless: flag('--headless'), viewport: { width: 1280, height: 800 },
+    channel: 'chrome', headless: !flag('--headed'), viewport: { width: 1280, height: 800 },
+    args: ['--autoplay-policy=no-user-gesture-required'],
   });
   page = context.pages()[0] ?? (await context.newPage());
 }
@@ -64,6 +68,19 @@ page.on('console', (msg) => {
 
 const seen = new Set();
 const trustedTries = new Map();
+const cdp = await context.newCDPSession(page);
+// Headless Chrome says "HeadlessChrome" in its user agent and many sites then serve a stripped page
+// (no player ads, no consent banner). Present the same browser's normal UA instead.
+{
+  const ua = await page.evaluate(() => navigator.userAgent);
+  if (/HeadlessChrome/.test(ua)) await cdp.send('Network.setUserAgentOverride', { userAgent: ua.replace('HeadlessChrome', 'Chrome') });
+}
+async function cdpClick(x, y) {
+  // Goes to the page's renderer only: no system cursor, no keyboard, no focus change.
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
+}
 async function trustedClicks(frame, st) {
   if (flag('--no-trusted') || flag('--dry-run') || !st.needsClick?.length) return;
   let ox = 0, oy = 0;
@@ -77,7 +94,7 @@ async function trustedClicks(frame, st) {
     const n = trustedTries.get(key) ?? 0;
     if (n >= 3) continue;                       // never loop on a control that does not react
     trustedTries.set(key, n + 1);
-    await page.mouse.click(ox + t.x, oy + t.y);
+    await cdpClick(ox + t.x, oy + t.y);
     console.log(`[${new Date().toISOString().slice(11, 19)}] trusted click: ${t.type} ${t.el} at ${Math.round(ox + t.x)},${Math.round(oy + t.y)}`);
   }
 }
@@ -99,7 +116,7 @@ async function report(final = false) {
       console.log(`[${new Date().toISOString().slice(11, 19)}] video ad ${st.video.adPlaying ? 'STARTED' : 'ended'}${btns ? ' - skip: ' + btns : ''}`);
     }
     if (final && (st.frame === 'top' || Object.values(st.counts).some(Boolean))) {
-      console.log(`\n${st.frame} ${st.url}\n  counts: ${JSON.stringify(st.counts)}\n  video: ${JSON.stringify(st.video)}`);
+      console.log(`\n${st.frame} ${st.url.slice(0, 100)}\n  counts: ${JSON.stringify(st.counts)}\n  video: ${JSON.stringify({ adPlaying: st.video.adPlaying, players: st.video.players, skipButtons: st.video.skipButtons })}`);
       for (const o of st.overlays) console.log(`  overlay ${o.kind}: ${o.el} -> ${o.action}`);
     }
   }
@@ -109,6 +126,28 @@ try {
   await page.goto(url, { waitUntil: 'commit', timeout: 45000 });
   const end = Date.now() + seconds * 1000;
   while (Date.now() < end) { await page.waitForTimeout(1000); await report(); }
+  if (flag('--follow')) {
+    // Open one same-site article link with a real (CDP) click, like a reader would. AdSense
+    // vignettes and many interstitials only appear on such in-site navigations.
+    const pt = await page.evaluate(() => {
+      const links = [...document.querySelectorAll('main a[href], article a[href], a[href]')].filter((a) => {
+        try { const u = new URL(a.href); if (u.hostname !== location.hostname || u.pathname.length < 12 || u.hash || u.pathname === location.pathname) return false; } catch { return false; }
+        const r = a.getBoundingClientRect();
+        if (r.width < 40 || r.height < 10 || r.top < 80 || r.bottom > innerHeight) return false;
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return hit && (hit === a || a.contains(hit));
+      });
+      const a = links[0]; if (!a) return null;
+      const r = a.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2, href: a.href };
+    });
+    if (pt) {
+      console.log(`[${new Date().toISOString().slice(11, 19)}] following same-site link ${pt.href}`);
+      await cdpClick(pt.x, pt.y);
+      const end2 = Date.now() + seconds * 1000;
+      while (Date.now() < end2) { await page.waitForTimeout(1000); await report(); }
+    } else console.log('no same-site link to follow');
+  }
   await report(true);
   if (flag('--screenshot')) await page.screenshot({ path: value('--screenshot', 'skip-ads.png') });
 } finally {

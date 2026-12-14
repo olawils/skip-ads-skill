@@ -28,7 +28,7 @@
   if (typeof window === 'undefined') return;
   if (window.__skipAds && window.__skipAds.__version) return; // idempotent
 
-  var VERSION = '1.0.0';
+  var VERSION = '1.1.0';
 
   var DEFAULTS = {
     skipVideoAds: true,        // press "Skip ad" when clickable
@@ -49,49 +49,93 @@
 
   // ---------- word lists --------------------------------------------------------------
 
+  // Skip buttons. Vendor selectors first; the text heuristic below catches the rest.
   var SKIP_SELECTORS = [
-    '.ytp-skip-ad-button', '.ytp-ad-skip-button', '.ytp-ad-skip-button-modern',
-    '.ytp-ad-skip-button-slot button', 'button.videoAdUiSkipButton',
-    '.vjs-ad-skip', '.jw-skip:not(.jw-skip-disabled)', '[data-testid="skip-ad-button"]'
+    // YouTube
+    '.ytp-skip-ad-button', '.ytp-ad-skip-button', '.ytp-ad-skip-button-modern', '.ytp-ad-skip-button-slot button',
+    // Google IMA SDK (its ad UI usually lives in an imasdk.googleapis.com iframe)
+    '.videoAdUiSkipButton', 'button.videoAdUiSkipButton', '.videoAdUiSkipContainer button', '.videoAdUiSkipWidgetV2 button',
+    // video.js (contrib-ads / videojs-ima / Brightcove / Vimeo OTT)
+    '.vjs-ad-skip', '.vjs-skip-button', '.vast-skip-button', '.bc-skip-ad',
+    // JW Player: .jw-skip shows the countdown, .jw-skippable is set once it can be pressed
+    '.jw-skip.jw-skippable', '.jw-skip:not(.jw-skip-disabled) .jw-skip-icon',
+    // Kaltura playkit, Dailymotion, Facebook / X web players and others
+    '.playkit-ad-skip-button', '.playkit-skip-ad', '[data-testid="skip-ad-button"]', '[data-testid="ad-skip-button"]',
+    '[class*="skip-ad-button"]', '[class*="skipAdButton"]', '[class*="ad-skip-button"]', '[aria-label*="skip ad" i]'
   ];
-  var SKIP_TEXT = /^\s*(skip\s*(this\s*)?ads?|skip\s*ad\s*[›>»]?|ignorer\s+(la\s+)?pub(licité)?s?|werbung\s+überspringen|omitir\s+anuncios?|saltar\s+anuncios?|salta\s+annunci)\s*[›>»▶]*\s*$/i;
-  var COUNTDOWN_TEXT = /\d+\s*(s|sec|seconds?)?\s*$|skip\s+in\s+\d|you can skip/i;
+  // "Skip ad(s)" in en, fr, de, es, pt (+ it).
+  var SKIP_TEXT = /^\s*(skip(\s+this)?(\s+ads?)?|skip\s+ads?\s*now|ignorer(\s+la)?(\s+pub(licité)?s?|\s+l'annonce|\s+les\s+annonces)?|passer(\s+l'annonce|\s+la\s+pub(licité)?)?|werbung\s+überspringen|anzeigen?\s+überspringen|überspringen|omitir(\s+anuncios?)?|saltar(\s+anuncios?)?|pular(\s+anúncios?)?|ignorar\s+anúncios?|salta(\s+annunci)?)\s*[›>»▶⏭]*\s*$/i;
+  // Countdowns: "Skip in 5", "Skip ad in 5", "You can skip this ad in 3", "Vous pouvez ignorer... dans 5", ...
+  var COUNTDOWN_TEXT = /\b(skip(\s+ads?)?\s+in\s+\d|you can skip|ad will end in|ignorer dans|passer dans|vous pouvez ignorer|überspringen in|in \d+ (s|sek)|omitir en|saltar en|pular em|pode pular|puede omitir)|\d+\s*(s|sec|seconds?|secondes?|sekunden|segundos?)?\s*$/i;
+  // "Close ad" controls on overlay / sticky / in-video ads.
+  var CLOSE_AD_TEXT = /^\s*(close\s+(this\s+)?ad(vertisement)?|hide\s+ad|fermer(\s+la)?\s+(pub(licité)?|annonce)|anzeige\s+schließen|werbung\s+schließen|cerrar\s+(el\s+)?anuncio|fechar\s+(o\s+)?anúncio)\s*[×✕]?\s*$/i;
+  // In-player ad labels: "Ad", "Ad · 0:12", "Ad 1 of 2", "Publicité", "Anzeige", "Anuncio", "Anúncio", ...
+  var AD_LABEL_TEXT = /^\s*(ad|ads|advertisement|sponsored|publicité|pub|annonce|werbung|anzeige|anuncio|publicidad|anúncio|publicidade|patrocinado)\s*(([·•:|\-–]\s*)?\(?\d{1,2}:\d{2}\)?|\d+\s*(of|sur|von|de)\s*\d+(\s*[·•]\s*\d{1,2}:\d{2})?|[·•]\s*.{0,30})?\s*$/i;
 
-  // Player states that mean "an ad is playing right now".
-  var AD_PLAYING_SELECTORS = [
-    '.html5-video-player.ad-showing', '.html5-video-player.ad-interrupting',
-    '.vjs-ad-playing', '.jw-flag-ads', '.videoAdUi', '[data-ad-playing="true"]'
+  // Player states that mean "an ad is playing right now". Each entry: selector (+ optional site).
+  var AD_PLAYING = [
+    { sel: '.html5-video-player.ad-showing' }, { sel: '.html5-video-player.ad-interrupting' },  // YouTube
+    { sel: '.vjs-ad-playing' }, { sel: '.vjs-ima-ad-playing' },                    // video.js, Brightcove, Vimeo OTT
+    { sel: '.jw-flag-ads' }, { sel: '.jw-flag-ads-vpaid' },                        // JW Player
+    { sel: '.ima-ad-container', needsVideo: true }, { sel: '[id$="ima-ad-container"]', needsVideo: true }, // IMA in-page
+    { sel: '.videoAdUi' },                                                          // IMA iframe UI
+    { sel: '.playkit-ad-break' }, { sel: '.playkit-player.playkit-ad-break' },     // Kaltura
+    { sel: '[data-a-target="video-ad-label"]' }, { sel: '[data-a-target="video-ad-countdown"]' }, // Twitch
+    { sel: '[data-testid="context-item-info-ad-subtitle"]', media: true },         // Spotify Web (audio)
+    { sel: '[data-testid="now-playing-widget"][aria-label*="Advertisement" i]', media: true },
+    { sel: '[data-ad-playing="true"]' }, { sel: '[data-adplaying="true"]' }
   ];
 
-  var COOKIE_HINT = /cookie|consent|gdpr|ccpa|privacy (choices|settings|preferences)|cmp|onetrust|didomi|cookiebot|usercentrics|quantcast|trustarc|sourcepoint/i;
+  var COOKIE_HINT = /cookie|consent|gdpr|ccpa|privacy (choices|settings|preferences)|\bcmp\b|onetrust|didomi|cookiebot|cybot|usercentrics|quantcast|qc-cmp|trustarc|truste|sourcepoint|sp_message|osano|fc-consent|iubenda|cmplz|\bcky-|cookieyes|klaro|ketch/i;
   var COOKIE_REJECT_SELECTORS = [
-    '#onetrust-reject-all-handler', '#didomi-notice-disagree-button',
-    '#CybotCookiebotDialogBodyButtonDecline', '.qc-cmp2-summary-buttons button[mode="secondary"]',
-    '[data-testid="uc-deny-all-button"]', 'button[aria-label="Reject all"]', '#truste-consent-required'
+    '#onetrust-reject-all-handler', '.ot-pc-refuse-all-handler',                                    // OneTrust
+    '#didomi-notice-disagree-button', '.didomi-continue-without-agreeing',                          // Didomi
+    '#CybotCookiebotDialogBodyButtonDecline', '#CybotCookiebotDialogBodyLevelButtonLevelOptinDeclineAll', // Cookiebot
+    '.qc-cmp2-summary-buttons button[mode="secondary"]', '.qc-cmp2-footer button[mode="secondary"]', // Quantcast
+    '[data-testid="uc-deny-all-button"]', 'button[data-action-type="deny"]', '#deny',               // Usercentrics
+    'button.sp_choice_type_REJECT_ALL', 'button.sp_choice_type_13', 'button[title="Reject All" i]', 'button[title="Reject" i]', // Sourcepoint
+    '.osano-cm-denyAll', '.osano-cm-button--type_denyAll', '.osano-cm-deny',                       // Osano
+    '#truste-consent-required', '.truste-button2',                                                  // TrustArc
+    '.fc-cta-do-not-consent',                                                                       // Google Funding Choices
+    '.iubenda-cs-reject-btn', '.cmplz-deny', '.cky-btn-reject', '.cm-btn-decline',                 // Iubenda, Complianz, CookieYes, Klaro
+    'button[aria-label="Reject all" i]', 'button[aria-label="Decline all" i]'
   ];
   var COOKIE_ACCEPT_SELECTORS = [
     '#onetrust-accept-btn-handler', '#didomi-notice-agree-button',
-    '#CybotCookiebotDialogBodyLevelButtonLevelOptinAllowAll', '.qc-cmp2-summary-buttons button[mode="primary"]',
-    '[data-testid="uc-accept-all-button"]', 'button[aria-label="Accept all"]', '#truste-consent-button'
+    '#CybotCookiebotDialogBodyLevelButtonLevelOptinAllowAll', '#CybotCookiebotDialogBodyButtonAccept',
+    '.qc-cmp2-summary-buttons button[mode="primary"]', '[data-testid="uc-accept-all-button"]', 'button[data-action-type="accept"]',
+    'button.sp_choice_type_11', 'button[title="Accept All" i]', 'button[title="Accept" i]',
+    '.osano-cm-accept-all', '.osano-cm-accept', '#truste-consent-button', '.fc-cta-consent',
+    '.iubenda-cs-accept-btn', '.cmplz-accept', '.cky-btn-accept', '.cm-btn-accept-all',
+    'button[aria-label="Accept all" i]'
   ];
-  var COOKIE_REJECT_TEXT = /^\s*(reject( all)?( cookies)?|decline( all)?( cookies)?|no,? thanks?|no,? thank you|i do not accept|do not accept|disagree|deny( all)?|refuse( all)?|only (necessary|essential)( cookies)?|use necessary cookies only|necessary cookies only|continue without (accepting|agreeing)|tout refuser|alle ablehnen|ablehnen|rechazar todo|rifiuta tutto)\s*$/i;
-  var COOKIE_ACCEPT_TEXT = /^\s*(accept( all)?( cookies)?|allow( all)?( cookies)?|agree|i agree|got it|ok(ay)?|tout accepter|alle akzeptieren|aceptar todo|accetta tutto)\s*$/i;
+  var COOKIE_REJECT_TEXT = /^\s*(reject( all)?( cookies)?|decline( all)?( cookies)?|no,? thanks?|no,? thank you|i do not accept|do not accept|disagree( and close)?|deny( all)?|refuse( all)?|only (necessary|essential|required)( cookies)?|(use )?(strictly )?necessary cookies only|required (cookies )?only|continue without (accepting|agreeing|consent)|tout refuser|refuser( tout| et fermer)?|continuer sans accepter|alle ablehnen|ablehnen|nur (notwendige|erforderliche|essenzielle)( cookies)?|rechazar( todo| todas)?( las cookies)?|continuar sin aceptar|rejeitar( tudo| todos)?|recusar( tudo| todos)?|rifiuta( tutto)?)\s*$/i;
+  var COOKIE_ACCEPT_TEXT = /^\s*(accept( all)?( cookies)?|allow( all)?( cookies)?|agree|i agree|got it|ok(ay)?|tout accepter|accepter( et fermer)?|alle akzeptieren|akzeptieren|aceptar( todo| todas)?|aceitar( tudo| todos)?|accetta( tutto)?)\s*$/i;
 
-  var CLOSE_TEXT = /^\s*(×|✕|✖|╳|x|close|close (ad|this|window|dialog|popup|pop-up)|dismiss|no,? thanks?|no thank you|not now|maybe later|skip|continue to (site|content|article|page|website)|continue reading|go to (site|content)|proceed to (site|content)|skip this ad|close and continue)\s*[›>»→]*\s*$/i;
-  var CLOSE_LABEL = /^\s*(close|dismiss|close (ad|dialog|modal|popup|pop-up|banner|overlay)|schließen|fermer|cerrar|chiudi)\b/i;
+  var CLOSE_TEXT = /^\s*(×|✕|✖|╳|x|close|close (ad|this|window|dialog|popup|pop-up)|dismiss|no,? thanks?|no thank you|not now|maybe later|skip|continue to (site|content|article|page|website)|continue reading|go to (site|content)|proceed to (site|content)|skip this ad|close and continue|fermer|schließen|cerrar|fechar|chiudi|non merci|nein danke|no gracias|não, obrigado)\s*[›>»→]*\s*$/i;
+  var CLOSE_LABEL = /^\s*(close|dismiss|hide|close (ad|dialog|modal|popup|pop-up|banner|overlay)|schließen|fermer|cerrar|fechar|chiudi)\b/i;
   var CLOSE_SELECTORS = [
-    '#dismiss-button', '[aria-label="Close ad"]', '.close-button', '.modal-close', '.popup-close',
+    '#dismiss-button', '[aria-label*="close ad" i]', '[aria-label="Close ad"]', '.close-button', '.modal-close', '.popup-close',
+    '.adhesion-close', '[class*="adhesion"] [class*="close"]', '[class*="sticky-ad"] [class*="close"]', '[class*="anchor-ad"] [class*="close"]',
     '[data-dismiss="modal"]', '[data-testid="close-button"]', '[data-testid="modal-close"]'
   ];
 
   var OVERLAY_HINT = /modal|popup|pop-up|overlay|interstitial|newsletter|subscribe|signup|sign-up|lightbox|dialog|takeover|welcome|vignette|ad-?wall|exit-?intent/i;
+  var STICKY_AD_HINT = /adhesion|anchor-?ad|ad-?anchor|sticky-?ad|ad-?sticky|stickyad|bottom-?ad\b|footer-?ad\b|ad-?footer|sticky-?footer-?ad|ad-?rail-?sticky|bottom_adhesion/i;
+  var NOTIFY_HINT = /onesignal|pushengage|izooto|iz-optin|cleverpush|webpushr|pushcrew|push-?(notification|prompt|optin)|notification-?(prompt|optin|permission)|web-?push/i;
+  var NOTIFY_TEXT = /(allow|enable|turn on|get|receive|subscribe to) (push |browser |breaking news )?(notifications|alerts)|notify me|never miss (a|an|the)|notifications? (push|web)|activer les notifications|benachrichtigungen (aktivieren|erhalten)|activar (las )?notificaciones|ativar (as )?notificações/i;
+  var NOTIFY_DISMISS_TEXT = /^\s*(no,? thanks?|not now|later|maybe later|don'?t allow|block|no|never|non merci|plus tard|pas maintenant|nein danke|später|nicht jetzt|ahora no|más tarde|no gracias|agora não|mais tarde|não, obrigado)\s*$/i;
+  var NOTIFY_DISMISS_SELECTORS = ['#onesignal-slidedown-cancel-button', '#onesignal-popover-cancel-button', '.cleverpush-confirm-btn-deny', '#webpushr-deny-button', '.iz-optin-btn-deny', '[class*="pushengage"] [class*="deny"]', '[class*="pushengage"] [class*="close"]'];
+  var APP_HINT = /smart-?banner|app-?banner|app-?install|open-?in-?app|download-?app|get-?the-?app|app-?promo|branch-?banner|branch-journeys/i;
+  var APP_TEXT = /(open|get|download|use|continue|read|watch) (in|on|the) (our )?app|install (our|the) app|(better|faster) (in|on|with) the app|app (is|works) better|téléchargez l'app|in der app (öffnen|lesen)|abrir en la app|abrir no app/i;
+  var APP_DISMISS_TEXT = /^\s*(not now|continue (in|on|with|to) (the )?(browser|web|website|mobile site|mobile web|site)|stay on (the )?(web|browser|site|website)|use (the )?(web|website|browser|mobile site)|no thanks|close|×|✕|x|continuer (sur|dans) le (navigateur|site)|im browser (bleiben|fortfahren)|weiter im browser|continuar en el navegador|continuar no navegador)\s*$/i;
 
   // Things we report but never dismiss.
-  var PROTECTED_TEXT = /(subscribe|subscription|sign in|log in|login|register|create (a|your) (free )?account)\s+(now\s+)?to (continue|keep) (reading|watching|access)|you('ve| have) (reached|read|used) (your|all|the).{0,40}(free|limit|articles)|free articles? (left|remaining)|subscribers? only|already a subscriber|this (article|content) is (for|only for|available to) (subscribers|members)|unlock (this|full) (article|access)|disable your ad ?block|turn off your ad ?block|ad ?blocker (detected|enabled)|whitelist (us|our site)|allow ads on|support us by (disabling|turning off)/i;
-  var PROTECTED_CLASS = /paywall|piano|tp-modal|tp-backdrop|regwall|meter(ed)?-?(wall|modal)|subscription-wall|adblock|ad-block-wall|anti-?adblock/i;
+  var PROTECTED_TEXT = /(subscribe|subscription|sign in|log in|login|register|create (a|your) (free )?account)\s+(now\s+)?to (continue|keep) (reading|watching|access)|you('ve| have) (reached|read|used) (your|all|the).{0,40}(free|limit|articles)|free articles? (left|remaining)|subscribers? only|already a subscriber|this (article|content) is (for|only for|available to) (subscribers|members)|unlock (this|full) (article|access)|disable your ad ?block|turn off your ad ?block|ad ?blocker (detected|enabled)|whitelist (us|our site)|allow ads on|support us by (disabling|turning off)|désactivez votre bloqueur|adblocker (deaktivieren|ausschalten)|desactiva tu bloqueador|desative o bloqueador/i;
+  var PROTECTED_CLASS = /paywall|piano|tp-modal|tp-backdrop|regwall|meter(ed)?-?(wall|modal)|subscription-wall|adblock|ad-block-wall|anti-?adblock|fc-ab-root|admiral/i;
 
-  var AD_LINK_HOST = /(^|\.)(doubleclick\.net|googleadservices\.com|googlesyndication\.com|adservice\.google\.[a-z.]+|taboola\.com|outbrain\.com|criteo\.(com|net)|amazon-adsystem\.com|adnxs\.com|adsrvr\.org|moatads\.com|teads\.tv|revcontent\.com|mgid\.com|zemanta\.com)$/i;
-  var AD_CTA_TEXT = /^\s*(learn more|visit (site|website|advertiser)|shop now|buy now|install|download|sign up now|get (it|offer|started)|open|play now|order now|book now|apply now|watch now)\b/i;
+  var AD_LINK_HOST = /(^|\.)(doubleclick\.net|googleadservices\.com|googlesyndication\.com|adservice\.google\.[a-z.]+|safeframe\.googlesyndication\.com|taboola\.com|outbrain\.com|criteo\.(com|net)|amazon-adsystem\.com|adnxs\.com|adsrvr\.org|moatads\.com|teads\.tv|revcontent\.com|mgid\.com|zemanta\.com|imasdk\.googleapis\.com)$/i;
+  var AD_CTA_TEXT = /^\s*(learn more|visit (site|website|advertiser)|shop now|buy now|install|download|sign up now|get (it|offer|started|the app)|open( app| in app)?|play now|order now|book now|apply now|watch now|en savoir plus|mehr erfahren|más información|saiba mais|visiter le site|jetzt kaufen|comprar)\b/i;
 
   // ---------- state -------------------------------------------------------------------
 
@@ -278,28 +322,102 @@
 
   // ---------- 1. video ads ------------------------------------------------------------
 
+  // Returns [{ player, videos[] , why }] for every ad that is playing now.
   function adPlayers() {
     var found = [];
-    AD_PLAYING_SELECTORS.forEach(function (sel) {
-      try { document.querySelectorAll(sel).forEach(function (p) { if (found.indexOf(p) < 0) found.push(p); }); } catch (e) {}
+    function push(player, why, media) {
+      if (!player || found.some(function (f) { return f.player === player; })) return;
+      found.push({ player: player, why: why, videos: mediaFor(player, media) });
+    }
+    AD_PLAYING.forEach(function (d) {
+      var els;
+      try { els = document.querySelectorAll(d.sel); } catch (e) { return; }
+      for (var i = 0; i < els.length; i++) {
+        var el = els[i];
+        if (!isVisible(el)) continue;
+        if (d.needsVideo && !el.querySelector('video')) continue;
+        push(el, d.sel, d.media);
+      }
     });
+    genericAdLabels().forEach(function (g) { push(g.player, 'ad label "' + g.text + '"'); });
+    // Raw IMA SDK: its ad UI is a cross-origin imasdk.googleapis.com iframe next to the <video> it plays the ad in.
+    var imaFrames = document.querySelectorAll('iframe[src*="imasdk.googleapis.com"]');
+    for (var f = 0; f < imaFrames.length; f++) {
+      var fr = imaFrames[f];
+      if (fr.getBoundingClientRect().width < 100 || !isVisible(fr) || !fr.parentElement) continue;
+      var playing = Array.prototype.filter.call(fr.parentElement.querySelectorAll('video'), function (v) { return !v.paused && !v.ended && v.currentSrc; });
+      if (!playing.length || found.some(function (x) { return x.player === fr.parentElement; })) continue;
+      found.push({ player: fr.parentElement, why: 'IMA SDK ad', videos: playing });
+    }
     return found;
   }
 
-  function videoFor(player) {
-    if (!player) return null;
-    var v = player.querySelector('video.html5-main-video') || player.querySelector('video');
-    if (!v) { var c = player.closest('.html5-video-player, .video-js, .jwplayer, [class*="player"]'); if (c) v = c.querySelector('video'); }
-    return v;
+  function playerOf(el) {
+    return el.closest('.html5-video-player, .video-js, .jwplayer, .playkit-player, .video-player, [data-a-target="video-player"], [class*="player" i], [class*="Player"]') || el.parentElement;
+  }
+
+  // The media elements that belong to an ad state. Twitch and IMA can use a second <video>, so all
+  // videos in the player are included. Spotify has no player box: use the page's media elements.
+  function mediaFor(el, pageMedia) {
+    if (pageMedia) return Array.prototype.slice.call(document.querySelectorAll('video, audio'));
+    if (el.tagName === 'VIDEO') return [el];
+    var own = el.querySelectorAll('video');
+    if (own.length) return Array.prototype.slice.call(own);
+    var p = playerOf(el);
+    for (var i = 0; p && i < 4; i++, p = p.parentElement) {
+      var v = p.querySelectorAll('video');
+      if (v.length) return Array.prototype.slice.call(v);
+    }
+    return [];
+  }
+
+  // Generic detector: a small visible label such as "Ad · 0:12", "Skip in 5" or "Anzeige" that sits on top of
+  // a visible video. Requiring the overlap keeps "Ad" labels in article text from counting.
+  function genericAdLabels() {
+    var out = [];
+    var vids = document.querySelectorAll('video');
+    for (var i = 0; i < vids.length && i < 10; i++) {
+      var v = vids[i];
+      var vr = v.getBoundingClientRect();
+      if (vr.width < 200 || vr.height < 100 || !isVisible(v)) continue;
+      var box = v;
+      for (var k = 0; k < 3 && box.parentElement && box.parentElement !== document.body; k++) box = box.parentElement;
+      var cands = box.querySelectorAll('span, div, p, button, [aria-label]');
+      for (var j = 0; j < cands.length && j < 600; j++) {
+        var c = cands[j];
+        if (c.children.length > 3) continue;
+        var t = textOf(c), l = labelOf(c);
+        var hit = (t && t.length < 40 && (AD_LABEL_TEXT.test(t) || (COUNTDOWN_TEXT.test(t) && /skip|ignorer|passer|überspringen|omitir|saltar|pular/i.test(t)))) ||
+                  (l && l.length < 40 && AD_LABEL_TEXT.test(l));
+        if (!hit) continue;
+        var r = c.getBoundingClientRect();
+        if (r.width < 4 || r.width * r.height > vr.width * vr.height * 0.25) continue;
+        var overlaps = r.left < vr.right && r.right > vr.left && r.top < vr.bottom && r.bottom > vr.top;
+        if (!overlaps || !isVisible(c)) continue;
+        // When videos are stacked (an ad video over the content video), the label belongs to the top one.
+        var stack = document.elementsFromPoint ? document.elementsFromPoint(Math.max(r.left + 1, vr.left + 1), Math.max(r.top + 1, vr.top + 1)) : [];
+        var topVideo = null;
+        for (var q = 0; q < stack.length; q++) if (stack[q].tagName === 'VIDEO') { topVideo = stack[q]; break; }
+        if (topVideo && topVideo !== v) continue;
+        out.push({ player: playerOf(v) || v, text: (t || l).slice(0, 30) });
+        break;
+      }
+    }
+    return out;
   }
 
   function findSkipButtons() {
     var out = [];
-    SKIP_SELECTORS.forEach(function (sel) { deepQueryAll(sel).forEach(function (el) { if (out.indexOf(el) < 0) out.push(el); }); });
-    // Text heuristic, limited to buttons and button-like elements.
-    deepQueryAll('button, [role="button"], .ytp-ad-skip-button-container, div[class*="skip"], span[class*="skip"]').forEach(function (el) {
-      var t = textOf(el) || labelOf(el);
-      if (SKIP_TEXT.test(t) && out.indexOf(el) < 0) out.push(clickableAncestor(el));
+    function add(el) { if (el && out.indexOf(el) < 0) out.push(el); }
+    SKIP_SELECTORS.forEach(function (sel) { deepQueryAll(sel).forEach(add); });
+    // Text / aria-label heuristic, limited to buttons and button-like elements.
+    deepQueryAll('button, [role="button"], .ytp-ad-skip-button-container, div[class*="skip" i], span[class*="skip" i], [aria-label]').forEach(function (el) {
+      var t = textOf(el), l = labelOf(el);
+      if ((t && t.length < 40 && SKIP_TEXT.test(t)) || (!t && l && SKIP_TEXT.test(l))) {
+        // A bare "Skip" / "Überspringen" also appears in intros and onboarding; only take it near a video ad.
+        if (/^\s*(skip|überspringen|omitir|saltar|pular|passer|ignorer|salta)\s*[›>»▶⏭]*\s*$/i.test(t || l) && !nearAdVideo(el)) return;
+        add(clickableAncestor(el));
+      }
     });
     return out.filter(function (el) {
       var t = textOf(el);
@@ -309,39 +427,81 @@
     });
   }
 
+  function nearAdVideo(el) {
+    if (window !== window.top && AD_LINK_HOST.test(location.hostname)) return true;   // IMA iframe
+    // On top of a visible video?
+    var r = el.getBoundingClientRect();
+    var vids = document.querySelectorAll('video');
+    for (var k = 0; k < vids.length; k++) {
+      var vr = vids[k].getBoundingClientRect();
+      if (vr.width > 100 && r.left < vr.right && r.right > vr.left && r.top < vr.bottom && r.bottom > vr.top) return true;
+    }
+    var p = el;
+    for (var i = 0; p && i < 5; i++, p = p.parentElement) {
+      var idc = (p.id || '') + ' ' + (typeof p.className === 'string' ? p.className : '');
+      if (/(^|[\s_-])(ad|ads|advert\w*|ima|vast|preroll|midroll)([\s_-]|$)/i.test(idc)) return true;
+    }
+    return false;
+  }
+
+  // "Close ad" controls (IMA overlay ads, in-video banners, sticky ads).
+  function findCloseAdButtons() {
+    var out = [];
+    deepQueryAll('button, [role="button"], [aria-label], a, div[class*="close" i], span[class*="close" i]').forEach(function (el) {
+      var t = textOf(el), l = labelOf(el);
+      if ((t && t.length < 40 && CLOSE_AD_TEXT.test(t)) || (l && CLOSE_AD_TEXT.test(l))) {
+        var c = clickableAncestor(el);
+        if (out.indexOf(c) < 0) out.push(c);
+      }
+    });
+    return out;
+  }
+
   function handleVideoAds(report) {
     var players = adPlayers();
-    var playing = players.length > 0;
-    report.video.adPlaying = playing;
+    report.video.adPlaying = players.length > 0;
+    report.video.players = players.map(function (p) { return { el: describe(p.player), why: p.why, media: p.videos.length }; });
 
     if (opts.skipVideoAds) {
+      var pressed = [];
       findSkipButtons().forEach(function (btn) {
         var ok = isClickable(btn);
         report.video.skipButtons.push({ el: describe(btn), clickable: ok });
-        if (ok && report.acting) act(btn, 'video-ad', 'skip button clickable', 'skipped');
+        // One press per skip control: a button and its wrapper count as the same control.
+        if (pressed.some(function (o) { return o.contains(btn) || btn.contains(o); })) return;
+        if (ok && report.acting) { act(btn, 'video-ad', 'skip button clickable', 'skipped'); pressed.push(btn); }
+      });
+      findCloseAdButtons().forEach(function (btn) {
+        if (report.video.skipButtons.some(function (b) { return b.el === describe(btn); })) return;
+        var ok = isClickable(btn);
+        report.video.skipButtons.push({ el: describe(btn), clickable: ok, closeAd: true });
+        if (ok && report.acting) act(btn, 'close-ad', '"close ad" control', 'overlay');
       });
     }
 
     // Mute / speed only while an ad state is positively detected; restore afterwards.
+    var activeMedia = [];
     players.forEach(function (p) {
-      var v = videoFor(p);
-      if (!v) return;
-      report.video.adVideos++;
-      if (!report.acting || opts.dryRun) return;
-      if (!videoState.has(v)) videoState.set(v, { muted: v.muted, rate: v.playbackRate, player: p });
-      if (opts.muteVideoAds && !v.muted) { v.muted = true; counts.muted++; note('video-ad', 'muted', describe(p)); }
-      if (opts.speedVideoAds) {
-        var target = Math.min(Math.max(1, opts.maxAdSpeed), 2);
-        if (v.playbackRate < target) { v.playbackRate = target; counts.sped++; note('video-ad', 'sped-up', target + 'x'); }
-      }
+      p.videos.forEach(function (v) {
+        activeMedia.push(v);
+        report.video.adVideos++;
+        if (!report.acting || opts.dryRun) return;
+        if (!videoState.has(v)) videoState.set(v, { muted: v.muted, rate: v.playbackRate });
+        if (opts.muteVideoAds && !v.muted) { v.muted = true; counts.muted++; note('video-ad', 'muted', describe(p.player) + ' (' + p.why + ')'); }
+        // Speed only video ads, never live streams (Twitch) or audio (Spotify): those players don't allow it.
+        if (opts.speedVideoAds && v.tagName === 'VIDEO' && isFinite(v.duration) && v.duration > 0) {
+          var target = Math.min(Math.max(1, opts.maxAdSpeed), 2);
+          if (v.playbackRate < target) { try { v.playbackRate = target; counts.sped++; note('video-ad', 'sped-up', target + 'x'); } catch (e) {} }
+        }
+      });
     });
-    restoreFinishedVideos(players);
+    report.video.mediaNotFound = players.filter(function (p) { return !p.videos.length; }).map(function (p) { return p.why; });
+    restoreFinishedVideos(activeMedia);
   }
 
-  function restoreFinishedVideos(activePlayers) {
+  function restoreFinishedVideos(activeMedia) {
     videoState.forEach(function (saved, v) {
-      var stillAd = activePlayers.indexOf(saved.player) >= 0 && saved.player.isConnected;
-      if (stillAd && running) return;
+      if (running && v.isConnected && activeMedia.indexOf(v) >= 0) return;
       try {
         if (v.muted !== saved.muted) v.muted = saved.muted;
         if (v.playbackRate !== saved.rate) v.playbackRate = saved.rate;
@@ -363,9 +523,13 @@
       var el = all[i];
       var idc = (el.id || '') + ' ' + (typeof el.className === 'string' ? el.className : '');
       var hinted = COOKIE_HINT.test(idc) || OVERLAY_HINT.test(idc);
+      var small = STICKY_AD_HINT.test(idc) || NOTIFY_HINT.test(idc) || APP_HINT.test(idc) || (el.tagName === 'INS' && el.hasAttribute('data-anchor-status'));
       var cs = getComputedStyle(el);
       var r = el.getBoundingClientRect();
-      if (hinted) {
+      if (small) {
+        // Sticky / anchor ads, push prompts and app banners are small strips: any floating size counts.
+        if (!(cs.position === 'fixed' || cs.position === 'sticky' || el.tagName === 'INS') || r.width < 100 || r.height < 20) continue;
+      } else if (hinted) {
         // A class name alone is not enough ("subscribe-button", "thumbnail-overlay"): it must float over the page.
         var floats = cs.position === 'fixed' || cs.position === 'sticky' || (cs.position === 'absolute' && (parseInt(cs.zIndex, 10) || 0) >= 100);
         if (!floats || r.width < 200 || r.height < 40) continue;
@@ -374,7 +538,8 @@
         var big = r.width * r.height > innerWidth * innerHeight * 0.25;
         var high = (parseInt(cs.zIndex, 10) || 0) >= 100;
         // Sticky headers and nav bars are not overlays; small fixed bars only count when they talk about cookies.
-        if (!(big || (high && r.height > 40 && /\bcookies?\b|consent/i.test((el.innerText || '').slice(0, 1500))))) continue;
+        var txt = (el.innerText || '').slice(0, 1500);
+        if (!(big || (high && r.height > 40 && (/\bcookies?\b|consent/i.test(txt) || NOTIFY_TEXT.test(txt) || APP_TEXT.test(txt))))) continue;
       }
       add(el);
     }
@@ -397,6 +562,9 @@
       if (/subscribe|subscription|abonn|abo\b|ad-?free|without (ads|advertising)|per month|\/ ?month|€ ?\d|\$ ?\d|£ ?\d/i.test(text)) return 'consent-or-pay';
       return 'cookie';
     }
+    if (STICKY_AD_HINT.test(idc) || (container.tagName === 'INS' && container.hasAttribute('data-anchor-status'))) return 'sticky-ad';
+    if (NOTIFY_HINT.test(idc) || NOTIFY_TEXT.test(text)) return 'notification-prompt';
+    if (APP_HINT.test(idc) || APP_TEXT.test(text)) return 'app-install';
     if (/continue to (site|content|article|website)|skip this ad|advertisement.{0,40}continue|you will be redirected/i.test(text)) return 'interstitial';
     if (/newsletter|subscribe|sign up|e-?mail address|get (our|the) (latest|best)/i.test(text) || container.querySelector('input[type="email"]')) return 'newsletter';
     if (/\b(advertisement|sponsored|ad)\b/i.test(text) || /\bad(s|vert|-?slot|-?unit|-?modal)?\b|vignette/i.test(idc)) return 'ad-modal';
@@ -433,6 +601,19 @@
     var c = pickCloseButton(container);
     if (c) c.why = 'cookie banner close';
     return c;
+  }
+
+  function pickByText(container, selectors, re, why) {
+    for (var i = 0; i < selectors.length; i++) {
+      var els = deepQueryAll(selectors[i], container);
+      for (var j = 0; j < els.length; j++) if (isClickable(els[j])) return { el: els[j], why: why + ' (known widget)' };
+    }
+    var c = deepQueryAll('button, a, [role="button"]', container);
+    for (var k = 0; k < c.length; k++) {
+      var t = textOf(c[k]) || labelOf(c[k]);
+      if (t && re.test(t) && isClickable(c[k])) return { el: c[k], why: why };
+    }
+    return null;
   }
 
   function pickCloseButton(container) {
@@ -484,42 +665,60 @@
       if (kind === 'consent-or-pay' && opts.cookieChoice !== 'accept') { entry.action = 'left alone (consent-or-pay wall: ask the user, or use cookieChoice "accept")'; return; }
       var pick = null;
       if (kind === 'cookie' || kind === 'consent-or-pay') pick = pickCookieButton(c);
-      else if (opts.closeOverlays) pick = pickCloseButton(c);
+      else if (!opts.closeOverlays) pick = null;
+      else if (kind === 'notification-prompt') pick = pickByText(c, NOTIFY_DISMISS_SELECTORS, NOTIFY_DISMISS_TEXT, 'decline notifications') || pickCloseButton(c);
+      else if (kind === 'app-install') pick = pickByText(c, [], APP_DISMISS_TEXT, 'stay in the browser') || pickCloseButton(c);
+      else pick = pickCloseButton(c);
       if (!pick) { entry.action = 'no safe close control found'; return; }
       entry.action = pick.why + ' -> ' + describe(pick.el);
-      if (report.acting) act(pick.el, 'overlay-' + kind, pick.why, kind === 'cookie' ? 'cookie' : kind === 'interstitial' ? 'interstitial' : 'overlay');
+      if (report.acting) act(pick.el, 'overlay-' + kind, pick.why, (kind === 'cookie' || kind === 'consent-or-pay') ? 'cookie' : kind === 'interstitial' ? 'interstitial' : 'overlay');
     });
   }
 
   // ---------- 3. inside ad iframes (e.g. full-screen vignettes) -----------------------
 
-  // Only runs when this frame itself is served by an ad network; presses its own close control.
+  // Only runs when this frame itself is an ad frame (ad-network host, or a same-origin frame Google
+  // creates for an ad such as aswift_* / google_ads_iframe_*). Presses the ad's own close control.
+  function isAdFrame() {
+    if (window === window.top) return false;
+    if (AD_LINK_HOST.test(location.hostname)) return true;
+    try { var fe = window.frameElement; if (fe && /^(aswift_|google_ads_iframe|ad_iframe)/.test(fe.id || fe.name || '')) return true; } catch (e) {}
+    return false;
+  }
+
   function handleAdFrame(report) {
-    if (window === window.top || !AD_LINK_HOST.test(location.hostname)) return;
-    var sels = ['#dismiss-button', '[aria-label="Close ad"]', '[aria-label="Close"]'];
+    if (!isAdFrame()) return;
+    var sels = ['#dismiss-button', '[aria-label*="close ad" i]', '[aria-label="Close"]', '#close-button', '.close-button', '#abgc', '.abgc'];
     for (var i = 0; i < sels.length; i++) {
       var els = deepQueryAll(sels[i]);
       for (var j = 0; j < els.length; j++) {
         var el = els[j];
         if (!isClickable(el)) continue;
-        report.overlays.push({ kind: 'ad-frame', el: describe(el), action: 'close ad frame' });
+        // "AdChoices" (#abgc) opens Google's ad-settings page: never press it.
+        if (/abgc/.test(el.id + ' ' + el.className)) continue;
         // In an ad frame every link is an ad, so only a button-like close control without href is pressed.
         if (el.closest('a[href]')) continue;
-        if (report.acting && !opts.dryRun && budgetOk()) {
-          if (clicked && clicked.has(el) && now() - clicked.get(el) < 2500) return;
-          if (clicked) clicked.set(el, now());
-          actionTimes.push(now());
-          el.click(); counts.overlay++; note('overlay-ad-frame', 'clicked', describe(el));
-        }
+        report.overlays.push({ kind: 'ad-frame', el: describe(el), action: 'close ad (own close button)' });
+        if (report.acting) act(el, 'overlay-ad-frame', 'ad frame close button', 'overlay');
         return;
       }
     }
   }
 
+  // Google vignettes: the page URL gets #google_vignette and a full-screen ad iframe appears. Its
+  // "Close" button is inside the cross-origin ad frame, so this only reports; the copy of this
+  // script running in that frame (init scripts reach every frame) presses it.
+  function handleVignette(report) {
+    if (window !== window.top) return;
+    var ins = document.querySelector('ins.adsbygoogle[data-vignette-loaded="true"], ins[data-vignette-loaded="true"]');
+    if (location.hash !== '#google_vignette' && !(ins && isVisible(ins))) return;
+    report.overlays.push({ kind: 'vignette', el: ins ? describe(ins) : 'location #google_vignette', action: 'closed from inside the ad frame (needs the script in all frames)' });
+  }
+
   // Targets waiting for a real click, without clicking anything.
   function pendingTrusted() {
     var saved = opts.dryRun; opts.dryRun = true;
-    var savedLog = log.length, savedClicked = [];
+    var savedLog = log.slice();
     var r = { acting: true, video: { adPlaying: false, adVideos: 0, skipButtons: [] }, overlays: [], needsClick: [] };
     currentReport = r;
     var realAct = act;
@@ -528,9 +727,9 @@
       if (opts.clickMode === 'report' || syntheticIgnored[type] || (needTrusted && needTrusted.has(el))) requestTrusted(el, type, why);
       return false;
     };
-    try { handleVideoAds(r); handleOverlays(r); handleInterstitialPage(r); } catch (e) {}
+    try { handleVideoAds(r); handleOverlays(r); handleInterstitialPage(r); handleAdFrame(r); } catch (e) {}
     act = realAct; opts.dryRun = saved; currentReport = null;
-    log.length = savedLog;
+    log = savedLog;
     return r.needsClick;
   }
 
@@ -544,6 +743,7 @@
     try { if (opts.closeOverlays || opts.cookieChoice !== 'none') handleOverlays(report); } catch (e) { note('error', 'overlay', String(e)); }
     try { if (opts.closeOverlays) handleInterstitialPage(report); } catch (e) { note('error', 'interstitial', String(e)); }
     try { if (opts.closeOverlays) handleAdFrame(report); } catch (e) { note('error', 'ad-frame', String(e)); }
+    try { if (opts.closeOverlays) handleVignette(report); } catch (e) { note('error', 'vignette', String(e)); }
     currentReport = null;
     delete report.acting;
     return report;

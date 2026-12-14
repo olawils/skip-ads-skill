@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>IMA SDK live check</title>
+<!-- Real Google IMA HTML5 SDK + Google's public "single skippable inline" sample ad tag.
+     Serve over http(s), e.g. `npx http-server tests -p 8099` or `python3 -m http.server 8099 -d tests`,
+     then: node scripts/playwright-helper.mjs http://localhost:8099/ima-live.html --seconds 40 -->
+<style>
+  body { margin: 0; font: 14px system-ui, sans-serif; }
+  #player { position: relative; width: 640px; height: 360px; background: #000; }
+  #content, #ad-container { position: absolute; inset: 0; width: 640px; height: 360px; }
+</style>
+<script src="https://imasdk.googleapis.com/js/sdkloader/ima3.js"></script>
+</head>
+<body>
+<div id="player">
+  <video id="content" playsinline muted src="https://storage.googleapis.com/gvabox/media/samples/stock.mp4"></video>
+  <div id="ad-container"></div>
+</div>
+<pre id="log"></pre>
+<script>
+  const TAG = 'https://pubads.g.doubleclick.net/gampad/ads?iu=/21775744923/external/single_preroll_skippable&sz=640x480&ciu_szs=300x250%2C728x90&gdfp_req=1&output=vast&unviewed_position_start=1&env=vp&impl=s&correlator=' + Date.now();
+  const video = document.getElementById('content');
+  video.muted = false;
+  window.imaEvents = [];
+  const log = (m) => { window.imaEvents.push(m); document.getElementById('log').textContent += m + '\n'; };
+  const adc = new google.ima.AdDisplayContainer(document.getElementById('ad-container'), video);
+  adc.initialize();
+  const loader = new google.ima.AdsLoader(adc);
+  loader.addEventListener(google.ima.AdsManagerLoadedEvent.Type.ADS_MANAGER_LOADED, (e) => {
+    const mgr = e.getAdsManager(video);
+    const E = google.ima.AdEvent.Type;
+    [E.STARTED, E.SKIPPED, E.COMPLETE, E.ALL_ADS_COMPLETED, E.CLICK].forEach((t) => mgr.addEventListener(t, () => log(t)));
+    mgr.addEventListener(E.CONTENT_PAUSE_REQUESTED, () => video.pause());
+    mgr.addEventListener(E.CONTENT_RESUME_REQUESTED, () => { log('content resumed'); video.play().catch(() => {}); });
+    mgr.init(640, 360, google.ima.ViewMode.NORMAL);
+    mgr.start();
+  });
+  loader.addEventListener(google.ima.AdErrorEvent.Type.AD_ERROR, (e) => log('AD_ERROR ' + e.getError()));
+  const req = new google.ima.AdsRequest();
+  req.adTagUrl = TAG;
+  req.linearAdSlotWidth = 640; req.linearAdSlotHeight = 360;
+  loader.requestAds(req);
+</script>
+</body>
+</html>

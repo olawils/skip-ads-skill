@@ -1,6 +1,6 @@
 ---
 name: skip-ads
-description: Get past ads while driving a web browser (Claude in Chrome, Playwright, Puppeteer, raw CDP) by pressing the site's own controls - "Skip ad" on YouTube and other video players once it is clickable, muting (or opt-in 2x) unskippable video ads, rejecting or closing cookie banners, closing newsletter pop-ups, ad modals and "continue to site" interstitials. Use this whenever an agent is browsing or automating pages and an ad, consent banner, pop-up or video pre-roll gets in the way, when a task involves watching or scraping YouTube or news sites, or when the user says things like "skip the ads", "get rid of this pop-up", "close the cookie banner", "the ad is blocking the page". It never clicks ads, never bypasses paywalls, login walls or anti-adblock walls, and never fakes ad views.
+description: Get past ads while driving a web browser (Claude in Chrome, Playwright, Puppeteer, raw CDP) by pressing the site's own controls - "Skip ad" on YouTube, Google IMA, JW Player, video.js/Brightcove, Kaltura, Dailymotion and other players once it is clickable, muting (or opt-in 2x) unskippable ads (Twitch ad breaks, Spotify Web audio ads), rejecting cookie banners (OneTrust, Didomi, Usercentrics, Quantcast, Sourcepoint, Cookiebot, Osano, TrustArc and others), closing Google vignettes, sticky/anchor ads, newsletter, app-install and push-notification prompts and "continue to site" interstitials. Use this whenever an agent is browsing or automating pages and an ad, consent banner, pop-up or video pre-roll gets in the way, when a task involves watching or scraping YouTube or news sites, or when the user says things like "skip the ads", "get rid of this pop-up", "close the cookie banner", "the ad is blocking the page". It never clicks ads, never bypasses paywalls, login walls or anti-adblock walls, and never fakes ad views.
 ---
 
 # skip-ads
@@ -24,6 +24,10 @@ Files (paths relative to this skill folder):
 - **Leave paywalls, login/registration walls, "disable your ad blocker" walls, consent-or-pay walls and
   captchas / bot checks alone.** They are reported as `protected` or `consent-or-pay`. Tell the user;
   don't hunt for a way around them.
+- **Real clicks go into the page, never through the system.** When a site ignores scripted clicks
+  (YouTube, some JW setups), press the target with CDP `Input.dispatchMouseEvent` (Playwright's
+  `page.mouse` uses it too) or Claude in Chrome's click. Never move the user's cursor, use their
+  keyboard or clipboard, or bring a window to the front; run headless unless someone must watch.
 - **No faked impressions.** Never seek a video ad to its end, fire synthetic "ended" events or
   speed beyond 2x. Muting is fine; 2x speed is opt-in (`speedVideoAds: true`) and only for
   players that accept it.
@@ -51,7 +55,8 @@ navigation, or use an init script (Playwright `addInitScript`, CDP
 cd <skill-folder> && npm i playwright-core     # once; uses the installed Google Chrome
 node scripts/playwright-helper.mjs "https://www.youtube.com/watch?v=..." --seconds 60
 ```
-Flags: `--headless`, `--dry-run`, `--cookie reject|accept|close|none`, `--speed`,
+Headless by default (nothing appears on screen). Flags: `--headed`, `--follow` (after the first
+period, open one same-site link with a real click, which is when AdSense vignettes show), `--dry-run`, `--cookie reject|accept|close|none`, `--speed`,
 `--cdp http://127.0.0.1:9222` (attach to a Chrome started with `--remote-debugging-port`; opens
 one new tab, closes only that tab), `--no-trusted`, `--screenshot out.png`.
 
@@ -59,8 +64,11 @@ In your own Playwright code:
 ```js
 await page.addInitScript(() => { window.__skipAdsConfig = { autoStart: true }; });
 await page.addInitScript({ path: '<skill-folder>/scripts/skip-ads.js' });
-// every second or so:
-for (const t of (await page.evaluate(() => __skipAds.status())).needsClick) await page.mouse.click(t.x, t.y);
+// every second or so (iframes: add the frame's frameElement().boundingBox() offset):
+const cdp = await page.context().newCDPSession(page);
+for (const t of (await page.evaluate(() => __skipAds.status())).needsClick)
+  for (const type of ['mousePressed', 'mouseReleased'])
+    await cdp.send('Input.dispatchMouseEvent', { type, x: t.x, y: t.y, button: 'left', clickCount: 1 });
 ```
 
 ### Claude in Chrome
@@ -89,10 +97,22 @@ the setting yourself, and don't use another trick to get around it.
 ## Detecting ad states
 
 `status()` returns:
-- `video.adPlaying` - a player is in an ad state (`.ad-showing`, `.ad-interrupting`, `.vjs-ad-playing`, `.jw-flag-ads`, IMA UI).
+- `video.adPlaying` / `video.players[]` - players in an ad state and why: YouTube `.ad-showing`, video.js /
+  Brightcove / Vimeo OTT `.vjs-ad-playing`, JW `.jw-flag-ads`, IMA (`.ima-ad-container`, `.videoAdUi`, or an
+  imasdk iframe beside a playing video), Kaltura `.playkit-ad-break`, Twitch `video-ad-label`, Spotify ad
+  subtitle, or the generic detector: a small "Ad · 0:12" / "Ad 1 of 3" / "Anzeige" / "Publicité" /
+  "Anuncio" / "Anúncio" / "Skip in 5" label lying on top of a visible video (Dailymotion, Facebook, X).
+  `video.mediaNotFound` lists ad states where no media element could be found to mute.
 - `video.skipButtons[]` - each with `clickable`. A countdown ("Skip in 5") is not clickable; the snippet waits.
-- `overlays[]` - each with `kind` (`cookie`, `consent-or-pay`, `newsletter`, `ad-modal`, `interstitial`, `ad-frame`, `modal`, `protected`) and the `action` it took or why it didn't.
-- `needsClick[]` - targets whose site ignored a synthetic click (YouTube does this). Click them for real at `x, y` (viewport CSS pixels of that frame).
+- `overlays[]` - each with `kind` (`cookie`, `consent-or-pay`, `newsletter`, `ad-modal`, `sticky-ad`,
+  `notification-prompt`, `app-install`, `interstitial`, `vignette`, `ad-frame`, `modal`, `protected`) and
+  the `action` it took or why it didn't.
+- `needsClick[]` - targets whose site ignored a synthetic click (YouTube does this). Click them for real at
+  `x, y` (viewport CSS pixels of that frame; add the iframe's offset for ads inside frames).
+
+Ads in cross-origin iframes (IMA's skip button, Dailymotion's player, vignette close buttons, Sourcepoint
+banners) are only reachable when the script runs inside those frames: use an init script, which reaches
+every frame, rather than a one-off evaluate in the top page.
 - `counts`, `log` (last 20 actions), `options`.
 
 `scan()` gives the same picture without acting. `start({dryRun: true})` logs `would-click` only.
@@ -102,6 +122,8 @@ the setting yourself, and don't use another trick to get around it.
 
 The snippet reacts to DOM changes by itself (MutationObserver, 150 ms debounce) and also polls
 every second. The agent only needs to:
+- **Live streams (Twitch):** ads can't be skipped; the snippet mutes during the break and unmutes after.
+  Report the break, don't try to shorten it.
 - **Video pages:** read `status()` every 1-2 s while `video.adPlaying` is true (that is when
   `needsClick` targets appear), every 5-10 s otherwise.
 - **Article pages:** once 2-3 s after load, and again after scrolling (exit-intent and scroll

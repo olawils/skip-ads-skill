@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>skip-ads overlay fixture</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 0; padding: 20px; min-height: 2000px; }
+  .fixed { position: fixed; z-index: 9999; background: #fff; border: 2px solid #333; padding: 10px; }
+  #vignette { position: fixed; inset: 0; width: 100vw; height: 100vh; border: 0; z-index: 100000; background: #0008; }
+  .adhesion { left: 0; right: 0; bottom: 0; height: 60px; }
+  #onesignal-slidedown-container { top: 10px; right: 10px; width: 320px; }
+  .smart-banner { top: 10px; left: 10px; width: 360px; }
+  .osano-cm-window { left: 420px; top: 220px; width: 320px; }
+  .adblock-wall { left: 20px; top: 420px; width: 360px; height: 160px; }
+</style>
+</head>
+<body>
+  <h1>Overlay fixture</h1>
+
+  <!-- 1. Google-vignette-like full-screen ad, served from an ad host (the test routes it) -->
+  <iframe id="vignette" src="https://googleads.g.doubleclick.net/fixture-vignette.html"></iframe>
+
+  <!-- 2. Usercentrics-style banner inside an open shadow root -->
+  <div id="usercentrics-root"></div>
+
+  <!-- 3. Osano -->
+  <div class="fixed osano-cm-window">We use cookies to improve your experience.
+    <button class="osano-cm-accept-all">Accept all</button>
+    <button class="osano-cm-denyAll">Deny</button>
+  </div>
+
+  <!-- 4. Sticky anchor ad: close it, never the ad link -->
+  <div class="fixed adhesion" id="adhesion">
+    <a href="https://ad.doubleclick.net/clk?y=2" id="sticky-link"><button>Shop now</button></a>
+    <button class="adhesion-close" aria-label="Close ad">×</button>
+  </div>
+
+  <!-- 5. OneSignal-style notification prompt -->
+  <div class="fixed" id="onesignal-slidedown-container">We'd like to show you notifications for the latest news.
+    <button id="onesignal-slidedown-allow-button">Allow</button>
+    <button id="onesignal-slidedown-cancel-button">No thanks</button>
+  </div>
+
+  <!-- 6. App-install banner -->
+  <div class="fixed smart-banner">Read this story in the app
+    <button id="open-app">Open app</button>
+    <button id="stay-web">Continue in browser</button>
+  </div>
+
+  <!-- 7. Anti-adblock wall: must be left alone -->
+  <div class="fixed adblock-wall" role="dialog">Please disable your ad blocker to continue.
+    <button id="ab-close" aria-label="Close">×</button>
+  </div>
+
+<script>
+  window.events = [];
+  const log = (e) => window.events.push(e);
+  const $ = (id) => document.getElementById(id);
+  history.replaceState(null, '', '#google_vignette');
+  window.addEventListener('message', (e) => {
+    if (e.data === 'vignette-dismissed') { log('vignette-dismissed'); $('vignette').remove(); history.replaceState(null, '', '#'); }
+  });
+
+  const root = $('usercentrics-root').attachShadow({ mode: 'open' });
+  root.innerHTML = '<div role="dialog" style="position:fixed;left:420px;top:10px;width:320px;background:#fff;border:2px solid #333;padding:10px;z-index:9999">' +
+    'We and our partners use cookies and process personal data. <button data-testid="uc-accept-all-button">Accept All</button>' +
+    '<button data-testid="uc-deny-all-button">Deny</button></div>';
+  root.querySelector('[data-testid="uc-accept-all-button"]').onclick = () => log('UC-ACCEPTED');
+  root.querySelector('[data-testid="uc-deny-all-button"]').onclick = () => { log('uc-deny'); root.innerHTML = ''; };
+
+  document.querySelector('.osano-cm-accept-all').onclick = () => log('OSANO-ACCEPTED');
+  document.querySelector('.osano-cm-denyAll').onclick = () => { log('osano-deny'); document.querySelector('.osano-cm-window').remove(); };
+
+  $('sticky-link').onclick = (e) => { e.preventDefault(); log('AD-CLICKED'); };
+  document.querySelector('.adhesion-close').onclick = () => { log('sticky-closed'); $('adhesion').remove(); };
+
+  $('onesignal-slidedown-allow-button').onclick = () => log('NOTIFY-ALLOWED');
+  $('onesignal-slidedown-cancel-button').onclick = () => { log('notify-declined'); $('onesignal-slidedown-container').remove(); };
+
+  $('open-app').onclick = () => log('APP-OPENED');
+  $('stay-web').onclick = () => { log('app-banner-dismissed'); document.querySelector('.smart-banner').remove(); };
+
+  $('ab-close').onclick = () => log('ANTI-ADBLOCK-CLOSED');
+</script>
+</body>
+</html>
