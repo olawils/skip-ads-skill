@@ -28,7 +28,7 @@
   if (typeof window === 'undefined') return;
   if (window.__skipAds && window.__skipAds.__version) return; // idempotent
 
-  var VERSION = '1.1.0';
+  var VERSION = '1.0.1';
 
   var DEFAULTS = {
     skipVideoAds: true,        // press "Skip ad" when clickable

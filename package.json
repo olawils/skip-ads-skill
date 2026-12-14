@@ -1,6 +1,6 @@
 {
   "name": "skip-ads-skill",
-  "version": "1.2.0",
+  "version": "1.0.1",
   "description": "Agent skill and injectable script that gets past video ads, cookie banners and pop-ups by pressing the site's own controls.",
   "type": "module",
   "license": "MIT",

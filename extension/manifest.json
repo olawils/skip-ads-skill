@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Skip Ads",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Blocks ad and tracker requests (EasyList / EasyPrivacy) and presses the site's own Skip ad and close buttons. Never clicks ads.",
   "minimum_chrome_version": "116",
   "permissions": ["declarativeNetRequest", "storage", "activeTab"],
