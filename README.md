@@ -57,22 +57,6 @@ Chrome ignores `--load-extension`.
 The generated rules are derived from EasyList / EasyPrivacy and are licensed **CC BY-SA 3.0**, see
 [extension/rules/LICENSE.md](extension/rules/LICENSE.md). Everything else is MIT.
 
-### Extension test results (headless Chromium 160, throwaway profile, December 2026)
-
-| site | requests blocked | page | notes |
-|---|---|---|---|
-| The Guardian | 18 of 119 (ophan analytics, Sourcepoint CMP, an ad-opt-out pixel) | works, full text | Because the CMP script is blocked, no consent banner appears. |
-| CNN | 34 of 151 (doubleclick, stickyadstv, brightline, chartbeat...) | works | The empty grey ad slot at the top stays: there is no cosmetic hiding. |
-| The Independent | 27 of 70 (smartadserver, doubleclick, googletagmanager, chartbeat) | works | |
-| Le Monde | 3 of 45 (rubicon, amplitude, CMP) | works | |
-| Dailymotion | 69 of 175 (doubleclick, 2mdn, dm-event, dmxleo) | works, video plays | The pre-roll never loaded. |
-| YouTube | 9 of 219 (youtube.com ad/stat pings, google.com) | works, video plays | No pre-roll in this run. In-stream ads are first-party and can't be blocked by request rules; when one plays it is muted. YouTube ignores scripted clicks, so **you press Skip yourself**, and the popup says so. |
-| AccuWeather videos | 25 of 73 | page works, **but the video player is gone** | EasyList blocks Connatix, which is the site's video player. Use **Pause on this site** there. |
-| pause on youtube.com | 0 blocked | works | PASS |
-| off switch | 0 blocked | works | PASS |
-
-The popup rendered with no errors, and the on/off switch enables and disables both rulesets.
-
 **What still gets through:**
 - YouTube in-stream ads: muted, but Skip needs your click.
 - Empty ad placeholders (no element hiding).
@@ -200,52 +184,6 @@ Player support:
 | Dailymotion, Connatix, Facebook / Instagram / X web video | generic label detector | `dm-sdk-skip-ad-button`, `[class*="skip-ad-button"]`, text in 5 languages |
 | Twitch | `[data-a-target="video-ad-label"]` | none (not skippable): mute during the break |
 | Spotify Web | ad subtitle / "Advertisement" now-playing widget | none: mute only, reported in `video.mediaNotFound` if no media element is reachable |
-
-## Test results (December 2026, macOS 27.2, Google Chrome 158, playwright-core 1.66)
-
-All live runs used a separate, throwaway Chrome profile launched headless by Playwright. The
-user's own Chrome, windows, tabs and profile were not touched, and no osascript was used.
-
-**Offline fixtures (`npm test`): 31/31 pass, three runs in a row.**
-- `fixture.html`, the basics: YouTube-like player, cookie reject, newsletter, paywall left alone, "continue to site", ad link never clicked.
-- `fixture-players.html`, with mocks of:
-  - IMA: ad video muted, content video untouched, Skip Ad pressed.
-  - JW Player: ignores scripted clicks, so it is skipped with a real CDP click.
-  - video.js: mute during the ad and restore after.
-  - An unknown player with German labels: "Anzeige · 0:15" detected, "Werbung überspringen" pressed.
-  - Twitch-style: mute during the break.
-  - An onboarding "Skip" button away from any video, which is never pressed.
-- `fixture-overlays.html`:
-  - A vignette served from an ad host, closed via its own close button. The ad link and AdChoices are never clicked.
-  - Usercentrics in shadow DOM and Osano: both denied.
-  - Sticky ad: closed, and its "Shop now" link is not clicked.
-  - OneSignal prompt: declined.
-  - App banner: dismissed with "Continue in browser".
-  - Anti-adblock wall: left alone.
-
-Live:
-
-| site / player | result |
-|---|---|
-| YouTube (skippable pre-roll) | **Worked.** Ad muted at once. "Skip" ignores scripted clicks, so it was pressed with a CDP click, and the ad ended. Sound was restored. Re-checked after all changes. |
-| Google IMA SDK (`tests/ima-live.html`: real IMA SDK, Google's public skippable sample tag) | **Worked**, 2 of 2 runs. The ad video was muted (detected as an imasdk iframe beside a playing video). "Skip Ad" inside the cross-origin IMA iframe was pressed as soon as it was clickable (IMA accepts scripted clicks). With `--speed`, the ad ran at 2x. Speed and sound were restored. |
-| Dailymotion (video page) | **Worked.** The pre-roll ("Ad 1 of 3", in the geo.dailymotion.com player iframe) was found by the generic detector and muted, and "Skip ad" was pressed. A first video had no ad. The "I understand"-only cookie notice was left alone: there is no reject option. |
-| AccuWeather videos (Connatix player) | **Worked.** The ad was detected and "Skip Ad" pressed after the countdown. The Ketch consent banner offers only Accept or Customize, so it was left alone. |
-| Twitch (two channels) | **Not verified.** No pre-roll was served to the logged-out headless session: one channel was offline, the other played straight away. Covered by the fixture only. |
-| CBS News live, IGN videos, weather.com | **No ad was served** in the runs, so there was nothing to skip. On weather.com a "Close this ad" control was found but was not clickable (covered), so it wasn't pressed. |
-| Usercentrics, Didomi, TrustArc (vendors' own sites) | **Worked:** "Deny", "I disagree" and "Reject Optional" were pressed. |
-| Osano (osano.com) | Closed with the banner's own "Close this consent banner" button. |
-| The Guardian (Sourcepoint), earlier run | **Worked:** "No, thank you" pressed inside the Sourcepoint iframe. |
-| Le Monde, Der Spiegel (earlier) | Consent-or-pay walls, left alone as intended. |
-| Cookiebot, Quantcast, Le Figaro, El País | No consent banner was shown to this session (region), so there was nothing to test. |
-| Allrecipes, El País | Sticky and giga ad units were seen, but they have no close control in the page (or it sits inside the ad iframe), so nothing was pressed. The first run also showed a CookieYes-hint false match (`sticky-square` contains `cky-`), which is now fixed. |
-| timeanddate.com, merriam-webster.com with `--follow` | **No Google vignette appeared** after an in-site click, so vignettes are covered by the fixture only. |
-| Forbes, The Independent (earlier) | A bot check and a paywall-tagged upsell were left alone. |
-
-Not tested live:
-- Twitch ad breaks, Spotify Web audio ads, Google vignettes, Kaltura, Brightcove, Vimeo OTT, a JW Player site with ads, and Facebook / Instagram / X video ads (these need a signed-in session, which this throwaway profile deliberately doesn't have).
-- Push-notification and app-install prompts on real sites.
-- The `--cdp` attach mode, Puppeteer, Claude in Chrome, and osascript.
 
 ## Known limits
 
