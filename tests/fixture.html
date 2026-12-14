@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>skip-ads fixture</title>
+<style>
+  body { font: 16px system-ui, sans-serif; margin: 0; padding: 20px; min-height: 2000px; }
+  .player { position: relative; width: 640px; height: 360px; background: #111; }
+  .player video { width: 100%; height: 100%; }
+  .skip { position: absolute; right: 10px; bottom: 20px; padding: 8px 14px; background: #000c; color: #fff; border: 1px solid #fff; display: none; }
+  .countdown { position: absolute; right: 10px; bottom: 20px; color: #fff; }
+  .fixed { position: fixed; z-index: 9999; background: #fff; border: 2px solid #333; padding: 16px; }
+  #cookie { left: 0; right: 0; bottom: 0; }
+  #newsletter { top: 10%; left: 10%; width: 80%; height: 60%; }
+  #paywall { top: 60px; left: 700px; width: 400px; height: 300px; display: none; }
+  #ad-link { display: block; margin-top: 20px; }
+</style>
+</head>
+<body>
+  <h1>Fixture</h1>
+
+  <!-- 1. video ad with a countdown, then a skip button -->
+  <div class="player html5-video-player ad-showing" id="player">
+    <video class="html5-main-video" muted="false" playsinline></video>
+    <span class="countdown" id="countdown">Skip in 2</span>
+    <button class="ytp-skip-ad-button skip" id="skip">Skip Ad</button>
+  </div>
+
+  <!-- 2. an ad with a tempting button: must never be clicked -->
+  <a id="ad-link" href="https://ad.doubleclick.net/clk?x=1"><button id="ad-cta">Learn more</button></a>
+
+  <!-- 2b. a same-site "continue to site" control appears late (welcome-ad page style) -->
+  <p id="cont-wrap" style="display:none"><a id="continue" href="#article">Continue to site »</a></p>
+
+  <!-- 3. cookie banner -->
+  <div class="fixed cookie-consent" id="cookie">
+    We use cookies and similar technologies with our partners.
+    <button id="cookie-accept">Accept all</button>
+    <button id="cookie-reject">Reject all</button>
+  </div>
+
+  <!-- 4. newsletter pop-up -->
+  <div class="fixed newsletter-modal" id="newsletter" role="dialog" aria-modal="true">
+    <h2>Get our newsletter</h2>
+    <input type="email" placeholder="you@example.com">
+    <button id="nl-subscribe">Subscribe</button>
+    <button id="nl-close" aria-label="Close">×</button>
+  </div>
+
+  <!-- 5. paywall: must be left alone -->
+  <div class="fixed" id="paywall" role="dialog">
+    <p>You have reached your limit of free articles. Subscribe to continue reading.</p>
+    <button id="pw-close" aria-label="Close">×</button>
+  </div>
+
+<script>
+  window.events = [];
+  const log = (e) => window.events.push(e);
+  const video = document.querySelector('video');
+  video.muted = false;
+  setTimeout(() => { document.getElementById('countdown').remove(); document.getElementById('skip').style.display = 'block'; }, 2000);
+  document.getElementById('skip').onclick = () => { log('skip'); document.getElementById('player').classList.remove('ad-showing'); };
+  document.getElementById('ad-cta').onclick = (e) => { e.preventDefault(); log('AD-CLICKED'); };
+  document.getElementById('ad-link').onclick = (e) => { e.preventDefault(); log('AD-CLICKED'); };
+  document.getElementById('cookie-accept').onclick = () => { log('cookie-accept'); document.getElementById('cookie').remove(); };
+  document.getElementById('cookie-reject').onclick = () => { log('cookie-reject'); document.getElementById('cookie').remove(); };
+  document.getElementById('nl-subscribe').onclick = () => log('NL-SUBSCRIBED');
+  document.getElementById('nl-close').onclick = () => { log('newsletter-close'); document.getElementById('newsletter').remove();
+    // the paywall shows up after the newsletter is gone
+    setTimeout(() => { document.getElementById('paywall').style.display = 'block'; }, 300); };
+  setTimeout(() => { document.getElementById('cont-wrap').style.display = 'block'; }, 1000);
+  document.getElementById('continue').onclick = (e) => { e.preventDefault(); log('continue'); document.getElementById('cont-wrap').remove(); };
+  document.getElementById('pw-close').onclick = () => log('PAYWALL-CLOSED');
+</script>
+</body>
+</html>
